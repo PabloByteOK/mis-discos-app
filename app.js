@@ -1350,6 +1350,8 @@ function agregarDisco(disco) {
     
     disco.id = generarId();
     disco.fechaAgregado = new Date().toISOString();
+    // v0.9.43 — marca de última edición: en el merge gana el más nuevo
+    disco.updatedAt = new Date().toISOString();
     discos.push(disco);
     guardarDiscos();
     renderAll();
@@ -1771,48 +1773,95 @@ function editarDisco(id) {
         });
     }
 
+    // v0.9.43 — lee el estado real de todos los campos del modal.
+    // Se guarda un snapshot al abrir y otro al guardar: si son iguales el
+    // usuario no tocó nada y NO se marca updatedAt (así un simple abrir y
+    // guardar no pisa ediciones más nuevas de la nube). Comparar los
+    // valores del formulario y no los de `disco` evita falsos positivos:
+    // el modal escribe false/'no'/'' donde el registro no tenía el campo.
+    const leerEstadoModal = () => ({
+        artista: modal.querySelector('#edit-artista').value.trim(),
+        album: modal.querySelector('#edit-album').value.trim(),
+        fecha: modal.querySelector('#edit-fecha').value,
+        anioEdicion: modal.querySelector('#edit-anio-edicion').value || '',
+        fechaAprox: modal.querySelector('#edit-fecha-aprox').checked,
+        edicionAprox: modal.querySelector('#edit-edicion-aprox').checked,
+        formato: modal.querySelector('#edit-formato').value,
+        formatoDetalle: modal.querySelector('#edit-formato-detalle').value.trim(),
+        sello: modal.querySelector('#edit-sello').value.trim(),
+        genero: modal.querySelector('#edit-genero').value.trim(),
+        estado: modal.querySelector('#edit-estado').value,
+        estadoTapa: modal.querySelector('#edit-estado-tapa').value,
+        tieneInsert: modal.querySelector('#edit-tiene-insert').value,
+        enVenta: modal.querySelector('#edit-en-venta').checked,
+        vendido: modal.querySelector('#edit-vendido').checked,
+        catVisible: modal.querySelector('#edit-cat-visible').checked,
+        runout: modal.querySelector('#edit-runout').value.trim(),
+        catalogo: modal.querySelector('#edit-catalogo').value.trim(),
+        barcode: modal.querySelector('#edit-barcode').value.trim(),
+        sidMastering: modal.querySelector('#edit-sid-mastering').value.trim().toUpperCase(),
+        sidMould: modal.querySelector('#edit-sid-mould').value.trim().toUpperCase(),
+        discogsUrl: modal.querySelector('#edit-discogs-url').value.trim(),
+        spotifyUrl: modal.querySelector('#edit-spotify-url').value.trim(),
+        youtubeUrl: modal.querySelector('#edit-youtube-url').value.trim(),
+        mostrarSpotify: modal.querySelector('#edit-mostrar-spotify').checked,
+        mostrarYouTube: modal.querySelector('#edit-mostrar-youtube').checked,
+        precioUsd: modal.querySelector('#edit-precio-usd').value || '',
+        notas: modal.querySelector('#edit-notas').value.trim(),
+        resena: modal.querySelector('#edit-resena').value.trim(),
+        canciones: (modal.querySelector('#edit-canciones').value || '').replace(/\r\n/g, '\n').trim(),
+        mostrarCanciones: modal.querySelector('#edit-mostrar-canciones').checked,
+        tapa: editTapaUrl || ''
+    });
+    const estadoInicial = leerEstadoModal();
+
     modal.querySelector('#modal-save').addEventListener('click', () => {
-        disco.artista = modal.querySelector('#edit-artista').value.trim();
-        disco.album = modal.querySelector('#edit-album').value.trim();
-        disco.fecha = modal.querySelector('#edit-fecha').value;
-        disco.anioEdicion = modal.querySelector('#edit-anio-edicion').value || '';
-        disco.fechaAprox = modal.querySelector('#edit-fecha-aprox').checked;
-        disco.edicionAprox = modal.querySelector('#edit-edicion-aprox').checked;
-        disco.formato = modal.querySelector('#edit-formato').value;
-        disco.formatoDetalle = modal.querySelector('#edit-formato-detalle').value.trim();
-        disco.sello = modal.querySelector('#edit-sello').value.trim();
-        disco.genero = modal.querySelector('#edit-genero').value.trim();
-        disco.estado = modal.querySelector('#edit-estado').value;
-        disco.estadoTapa = modal.querySelector('#edit-estado-tapa').value;
-        disco.tieneInsert = modal.querySelector('#edit-tiene-insert').value;
-        disco.enVenta = modal.querySelector('#edit-en-venta').checked;
-        disco.vendido = modal.querySelector('#edit-vendido').checked;
+        const f = leerEstadoModal();
+        disco.artista = f.artista;
+        disco.album = f.album;
+        disco.fecha = f.fecha;
+        disco.anioEdicion = f.anioEdicion;
+        disco.fechaAprox = f.fechaAprox;
+        disco.edicionAprox = f.edicionAprox;
+        disco.formato = f.formato;
+        disco.formatoDetalle = f.formatoDetalle;
+        disco.sello = f.sello;
+        disco.genero = f.genero;
+        disco.estado = f.estado;
+        disco.estadoTapa = f.estadoTapa;
+        disco.tieneInsert = f.tieneInsert;
+        disco.enVenta = f.enVenta;
+        disco.vendido = f.vendido;
         if (disco.vendido) disco.enVenta = false;
-        disco.catOculto = !modal.querySelector('#edit-cat-visible').checked;
-        disco.runout = modal.querySelector('#edit-runout').value.trim();
-        disco.catalogo = modal.querySelector('#edit-catalogo').value.trim();
-        disco.barcode = modal.querySelector('#edit-barcode').value.trim();
-        disco.sidMastering = modal.querySelector('#edit-sid-mastering').value.trim().toUpperCase();
-        disco.sidMould = modal.querySelector('#edit-sid-mould').value.trim().toUpperCase();
-        disco.discogsUrl = modal.querySelector('#edit-discogs-url').value.trim();
-        disco.spotifyUrl = modal.querySelector('#edit-spotify-url').value.trim();
-        disco.youtubeUrl = modal.querySelector('#edit-youtube-url').value.trim();
-        disco.mostrarSpotify = modal.querySelector('#edit-mostrar-spotify').checked;
-        disco.mostrarYouTube = modal.querySelector('#edit-mostrar-youtube').checked;
-        disco.precioUsd = modal.querySelector('#edit-precio-usd').value || '';
+        disco.catOculto = !f.catVisible;
+        disco.runout = f.runout;
+        disco.catalogo = f.catalogo;
+        disco.barcode = f.barcode;
+        disco.sidMastering = f.sidMastering;
+        disco.sidMould = f.sidMould;
+        disco.discogsUrl = f.discogsUrl;
+        disco.spotifyUrl = f.spotifyUrl;
+        disco.youtubeUrl = f.youtubeUrl;
+        disco.mostrarSpotify = f.mostrarSpotify;
+        disco.mostrarYouTube = f.mostrarYouTube;
+        disco.precioUsd = f.precioUsd;
         disco.cotizacionBlue = disco.cotizacionBlue || cotizacionBlue || '';
-        disco.notas = modal.querySelector('#edit-notas').value.trim();
-        disco.resena = modal.querySelector('#edit-resena').value.trim();
-        disco.canciones = (modal.querySelector('#edit-canciones').value || '')
-            .replace(/\r\n/g, '\n').trim();
-        disco.mostrarCanciones = modal.querySelector('#edit-mostrar-canciones').checked;
-        disco.tapa = editTapaUrl || '';
+        disco.notas = f.notas;
+        disco.resena = f.resena;
+        disco.canciones = f.canciones;
+        disco.mostrarCanciones = f.mostrarCanciones;
+        disco.tapa = f.tapa;
 
         if (!disco.artista || !disco.album || !disco.fecha) {
             alert('Completá artista, álbum y fecha');
             return;
         }
 
+        // v0.9.43 — marcar edición solo si el usuario tocó algo del
+        // formulario; en el merge gana el registro con updatedAt más nuevo
+        if (JSON.stringify(f) !== JSON.stringify(estadoInicial)) {
+            disco.updatedAt = new Date().toISOString();
+        }
         guardarDiscos();
         renderAll();
         modal.remove();
@@ -2993,27 +3042,56 @@ function addDeletedId(id) {
         localStorage.setItem(DELETED_KEY, JSON.stringify(arr.slice(-500)));
     }
 }
-function mergeDiscos(local, gist) {
+// v0.9.43 — combina un registro local con su versión de la nube.
+// Reglas: gana el que se editó más recientemente (updatedAt); si solo uno
+// tiene marca de edición, gana ese; si ninguno la tiene (registros viejos,
+// sin marca), gana la NUBE — así las correcciones hechas en otros
+// dispositivos (fecha de Load, etc.) llegan a esta PC. Los campos vacíos
+// del ganador se rellenan con el valor del otro lado para no perder datos.
+function fusionarRegistro(local, remoto) {
+    const tl = local.updatedAt || null;
+    const tr = remoto.updatedAt || null;
+    let ganaLocal;
+    if (tl && tr) ganaLocal = tl > tr;
+    else if (tl) ganaLocal = true;
+    else if (tr) ganaLocal = false;
+    else ganaLocal = false; // ambos sin marca → gana la nube
+    const winner = ganaLocal ? local : remoto;
+    const loser = ganaLocal ? remoto : local;
+    const vacio = v => v === undefined || v === null || v === '';
+    const claves = new Set([...Object.keys(winner), ...Object.keys(loser)]);
+    for (const f of claves) {
+        if (f === 'id') continue;
+        if (!vacio(winner[f])) local[f] = winner[f];
+        else if (!vacio(loser[f])) local[f] = loser[f];
+    }
+    if (!local.id && remoto.id) local.id = remoto.id;
+    // conservar la marca de edición más nueva de ambos lados
+    const t = [tl, tr].filter(Boolean).sort().pop();
+    if (t) local.updatedAt = t;
+}
+
+function mergeDiscos(local, gist, eliminados) {
     const merged = [...local];
-    const byKey = new Map(local.map(d => [`${d.artista}|${d.album}|${d.formato || ''}`.toLowerCase(), d]));
-    const seenIds = new Set(local.map(d => d.id));
+    const elim = eliminados || [];
+    const clave = d => `${d.artista}|${d.album}|${d.formato || ''}`.toLowerCase();
+    const byKey = new Map(local.map(d => [clave(d), d]));
+    const byId = new Map(local.filter(d => d.id).map(d => [d.id, d]));
     for (const d of gist) {
-        if (d.id && seenIds.has(d.id)) continue;
-        const key = `${d.artista}|${d.album}|${d.formato || ''}`.toLowerCase();
-        const existing = byKey.get(key);
+        // v0.9.43: antes un mismo id se salteaba y la nube nunca actualizaba
+        // nada; ahora todo registro coincide (por id o por clave) se fusiona.
+        // Si el local está en la lista de eliminados, no lo usa como base:
+        // el registro de la nube entra como nuevo (el filtro posterior
+        // se lleva al local y evita duplicados).
+        let existing = (d.id && byId.get(d.id)) || byKey.get(clave(d));
+        if (existing && existing.id && elim.includes(existing.id)) existing = null;
         if (!existing) {
             merged.push(d);
-            byKey.set(key, d);
-            if (d.id) seenIds.add(d.id);
+            byKey.set(clave(d), d);
+            if (d.id) byId.set(d.id, d);
         } else {
-            for (const f of ['discogsUrl', 'discogsId', 'fecha', 'anioEdicion', 'fechaAprox', 'edicionAprox', 'sello', 'genero', 'formatoDetalle', 'runout', 'catalogo', 'barcode', 'sidMastering', 'sidMould', 'notas', 'tapa', 'tapaUrl', 'catOculto', 'spotifyUrl', 'youtubeUrl', 'enVenta', 'vendido', 'precioUsd', 'cotizacionBlue', 'estado', 'estadoTapa', 'tieneInsert', 'resena', 'canciones']) {
-                if (!existing[f] && d[f]) existing[f] = d[f];
-            }
-            // Flags booleanos: copiar aunque el valor sea false/true explícito
-            for (const f of ['mostrarSpotify', 'mostrarYouTube', 'mostrarCanciones']) {
-                if (existing[f] === undefined && d[f] !== undefined) existing[f] = d[f];
-            }
-            if (!existing.formato && d.formato) existing.formato = d.formato;
+            fusionarRegistro(existing, d);
+            byKey.set(clave(existing), existing);
         }
     }
     return merged;
@@ -3060,7 +3138,9 @@ async function syncFromGist() {
         // Paso 2: Mezclar local + gist (no pierde nada)
         // Usar `discos` en memoria (tiene tapas) como fuente local,
         // no localStorage (que guarda sin tapas por IndexedDB).
-        let merged = mergeDiscos(discos, gistDiscos);
+        // v0.9.43: merge con "gana el más nuevo" (updatedAt) y, para
+        // registros sin marca, gana la nube (correcciones de otros equipos).
+        let merged = mergeDiscos(discos, gistDiscos, eliminados);
         // Sanear: un solo registro por ID (vale el primero) y fuera eliminados
         const vistos = new Set();
         merged = merged.filter(d => {
