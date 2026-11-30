@@ -109,6 +109,11 @@ let currentSort = 'aniversario';
 let currentFilter = 'todos';
 let currentSearch = '';
 let cotizacionBlue = null;
+let cotizacionFecha = null;
+let cotizacionFuente = '';
+let cotizacionFetchedAt = 0;
+const COTIZACION_KEY = 'mis_discos_cotizacion';
+const COTIZACION_MAX_EDAD = 30 * 60 * 1000; // 30 minutos
 
 // ============================================
 // ELEMENTOS DEL DOM
@@ -151,30 +156,139 @@ let tapaDataUrl = null;
 // COTIZACIÓN DÓLAR BLUE
 // ============================================
 
-async function fetchCotizacionBlue() {
-    const display = document.getElementById('dolar-blue-display');
-    const arsDisplay = document.getElementById('precio-ars-display');
+// v0.9.44 — cotización guardada con fecha y fuente. Se reutiliza durante
+// 30 minutos y se refresca al volver a la pestaña o con el botón ↻.
+function guardarCotizacion() {
     try {
-        const resp = await fetch('https://api.argentinadatos.com/v1/cotizaciones/dolares');
-        const data = await resp.json();
-        const blueEntries = data.filter(d => d.casa === 'blue');
-        const blue = blueEntries[blueEntries.length - 1];
-        if (blue && blue.compra) {
-            cotizacionBlue = Number(blue.compra);
-            console.log('Dólar blue compra cargado:', cotizacionBlue);
-            display.textContent = `$${cotizacionBlue.toLocaleString('es-AR')}`;
-            const precioUsd = parseFloat(document.getElementById('precio-usd').value);
-            if (!isNaN(precioUsd) && precioUsd > 0) {
-                arsDisplay.textContent = `$${(precioUsd * cotizacionBlue).toLocaleString('es-AR', {maximumFractionDigits: 0})}`;
-            }
-        } else {
-            display.textContent = 'No disponible';
+        localStorage.setItem(COTIZACION_KEY, JSON.stringify({
+            compra: cotizacionBlue,
+            fecha: cotizacionFecha,
+            fuente: cotizacionFuente,
+            fetchedAt: new Date().toISOString()
+        }));
+    } catch (e) { /* almacenamiento lleno: no es crítico */ }
+}
+
+function cargarCotizacionGuardada() {
+    try {
+        const c = JSON.parse(localStorage.getItem(COTIZACION_KEY) || 'null');
+        if (c && Number(c.compra) > 0) {
+            cotizacionBlue = Number(c.compra);
+            cotizacionFecha = c.fecha || null;
+            cotizacionFuente = c.fuente || '';
+            cotizacionFetchedAt = Date.parse(c.fetchedAt) || 0;
         }
-    } catch (e) {
-        console.error('Error fetching cotización:', e);
-        display.textContent = 'Error - click ↻';
+    } catch (e) { /* caché corrupta: se descarta */ }
+}
+
+function textoFechaCotizacion() {
+    if (!cotizacionFecha) return '';
+    const f = new Date(cotizacionFecha);
+    if (isNaN(f.getTime())) return '';
+    try {
+        return new Intl.DateTimeFormat('es-AR', {
+            day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'
+        }).format(f);
+    } catch (e) { return ''; }
+}
+
+function mostrarCotizacion() {
+    if (cotizacionBlue) {
+        const display = document.getElementById('dolar-blue-display');
+        if (display) {
+            display.textContent = `$${cotizacionBlue.toLocaleString('es-AR')}`;
+            const detalle = [textoFechaCotizacion(), cotizacionFuente].filter(Boolean).join(' · ');
+            display.title = detalle ? `Dólar blue compra — ${detalle}` : 'Dólar blue compra';
+        }
+        const fechaEl = document.getElementById('dolar-blue-fecha');
+        if (fechaEl) {
+            fechaEl.textContent = [textoFechaCotizacion(), cotizacionFuente].filter(Boolean).join(' · ');
+        }
+        // El modal puede estar abierto mientras llega la cotización
+        const editDisplay = document.getElementById('edit-dolar-display');
+        if (editDisplay) editDisplay.textContent = `$${cotizacionBlue.toLocaleString('es-AR')}`;
+        const editPrecio = document.querySelector('#edit-precio-usd');
+        const editArs = document.getElementById('edit-precio-ars-display');
+        if (editArs) {
+            const u = parseFloat(editPrecio && editPrecio.value);
+            editArs.textContent = (!isNaN(u) && u > 0)
+                ? `$${(u * cotizacionBlue).toLocaleString('es-AR', { maximumFractionDigits: 0 })}` : '—';
+        }
+        calcularPrecioArs();
+        // Los discos guardaban la cotización al crearse: al llegar una
+        // nueva hay que repintar los precios en ARS de toda la colección.
+        try { if (discos && discos.length) renderAll(); } catch (e) { /* init aún no renderiza */ }
     }
 }
+
+function aplicarCotizacion(compra, fecha, fuente) {
+    const v = Number(compra);
+    if (!isFinite(v) || v <= 0) return false;
+    cotizacionBlue = v;
+    cotizacionFecha = fecha || null;
+    cotizacionFuente = fuente || '';
+    cotizacionFetchedAt = Date.now();
+    guardarCotizacion();
+    mostrarCotizacion();
+    return true;
+}
+
+async function fetchJSONCotizacion(url, timeoutMs) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs || 8000);
+    try {
+        const resp = await fetch(url, {
+            signal: ctrl.signal,
+            cache: 'no-store',
+            headers: { 'Accept': 'application/json' }
+        });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        return await resp.json();
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function fetchCotizacionBlue(opciones) {
+    const forzar = !!(opciones && opciones.forzar);
+    const display = document.getElementById('dolar-blue-display');
+    // Con caché reciente no se pide nada (salvo click manual en ↻)
+    if (!forzar && cotizacionBlue && Date.now() - cotizacionFetchedAt < COTIZACION_MAX_EDAD) {
+        mostrarCotizacion();
+        return;
+    }
+
+    // Fuente 1: dolarapi.com — respuesta chica (~150 bytes) y con fecha
+    try {
+        const d = await fetchJSONCotizacion('https://dolarapi.com/v1/dolares/blue');
+        if (aplicarCotizacion(d && d.compra, d && d.fechaActualizacion, 'dolarapi.com')) return;
+    } catch (e) { /* probar la siguiente fuente */ }
+
+    // Fuente 2: la original argentinadatos (histórico de 3 MB, último blue)
+    try {
+        const arr = await fetchJSONCotizacion('https://api.argentinadatos.com/v1/cotizaciones/dolares', 12000);
+        const blues = Array.isArray(arr) ? arr.filter(x => x.casa === 'blue') : [];
+        const ultimo = blues[blues.length - 1];
+        if (aplicarCotizacion(ultimo && ultimo.compra, ultimo && ultimo.fecha, 'argentinaDatos')) return;
+    } catch (e) { /* probar la última fuente */ }
+
+    // Fuente 3: monedapi.ar
+    try {
+        const m = await fetchJSONCotizacion('https://monedapi.ar/api/v2/usd/blue');
+        if (aplicarCotizacion(m && m.buy, m && m.updatedAt, 'monedapi.ar')) return;
+    } catch (e) { /* sin fuentes disponibles */ }
+
+    if (display && !cotizacionBlue) display.textContent = 'Error - click ↻';
+    else if (display) display.title = 'Sin conexión: se muestra la última cotización conocida';
+}
+
+// v0.9.44 — al volver a la pestaña, refrescar si la caché es vieja.
+// Se registra una sola vez (init() puede correr dos veces: login y load).
+document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && cotizacionBlue && Date.now() - cotizacionFetchedAt > COTIZACION_MAX_EDAD) {
+        fetchCotizacionBlue();
+    }
+});
 
 function calcularPrecioArs() {
     const arsDisplay = document.getElementById('precio-ars-display');
@@ -1182,7 +1296,7 @@ function renderAniversarios() {
 function precioColumna(disco) {
     const usd = parseFloat(disco.precioUsd);
     if (!usd) return '';
-    const blue = parseFloat(disco.cotizacionBlue) || cotizacionBlue;
+    const blue = cotizacionBlue || parseFloat(disco.cotizacionBlue);
     const ars = blue ? `<span class="precio-ars">$${Math.round(usd * blue).toLocaleString('es-AR')} ARS</span>` : '';
     return `<div class="disco-precio">
         <span class="precio-usd">$${usd.toLocaleString('es-AR', { minimumFractionDigits: 2 })} USD</span>${ars}
@@ -1570,11 +1684,11 @@ function editarDisco(id) {
                     </div>
                     <div class="form-group">
                         <label>Dólar blue compra</label>
-                        <div class="dolar-display" style="overflow:visible;white-space:nowrap">${disco.cotizacionBlue ? '$' + disco.cotizacionBlue.toLocaleString('es-AR') : (cotizacionBlue ? '$' + cotizacionBlue.toLocaleString('es-AR') : 'Cargando...')}</div>
+                        <div class="dolar-display" id="edit-dolar-display" style="overflow:visible;white-space:nowrap">${cotizacionBlue ? '$' + cotizacionBlue.toLocaleString('es-AR') : (disco.cotizacionBlue ? '$' + Number(disco.cotizacionBlue).toLocaleString('es-AR') : 'Cargando...')}</div>
                     </div>
                     <div class="form-group">
                         <label>Equivalente en ARS</label>
-                        <div class="dolar-display ars" id="edit-precio-ars-display">${(disco.precioUsd && disco.cotizacionBlue) ? '$' + (disco.precioUsd * disco.cotizacionBlue).toLocaleString('es-AR', {maximumFractionDigits: 0}) : '—'}</div>
+                        <div class="dolar-display ars" id="edit-precio-ars-display">${(disco.precioUsd && (cotizacionBlue || disco.cotizacionBlue)) ? '$' + (disco.precioUsd * (cotizacionBlue || disco.cotizacionBlue)).toLocaleString('es-AR', {maximumFractionDigits: 0}) : '—'}</div>
                     </div>
                 </div>
                 <div class="form-group">
@@ -2775,7 +2889,7 @@ document.getElementById('btn-export-xml').addEventListener('click', () => {
         xml += `    <barcode>${escapeXml(expC(d.barcode))}</barcode>\n`;
         xml += `    <discogsUrl>${escapeXml(d.discogsUrl || '')}</discogsUrl>\n`;
         xml += `    <precioUsd>${d.precioUsd || ''}</precioUsd>\n`;
-        xml += `    <cotizacionBlue>${d.cotizacionBlue || ''}</cotizacionBlue>\n`;
+        xml += `    <cotizacionBlue>${d.cotizacionBlue || cotizacionBlue || ''}</cotizacionBlue>\n`;
         xml += `    <notas>${escapeXml(d.notas || '')}</notas>\n`;
         xml += '  </disco>\n';
     });
@@ -3416,8 +3530,9 @@ function construirCatalogoJSON() {
             if (d.enVenta && !d.vendido) {
                 obj.enVenta = true;
                 obj.precioUsd = d.precioUsd || '';
-                obj.cotizacionBlue = d.cotizacionBlue || '';
-                obj.precioArs = (d.precioUsd && d.cotizacionBlue) ? Math.round(d.precioUsd * d.cotizacionBlue) : '';
+                const blueCatalogo = cotizacionBlue || d.cotizacionBlue || '';
+                obj.cotizacionBlue = blueCatalogo;
+                obj.precioArs = (d.precioUsd && blueCatalogo) ? Math.round(d.precioUsd * blueCatalogo) : '';
                 obj.estado = d.estado || '';
                 obj.estadoTapa = d.estadoTapa || '';
                 obj.tieneInsert = d.tieneInsert || '';
@@ -3876,6 +3991,8 @@ function initGuiaVisual() {
 async function init() {
     initAudio();
     initNavigation();
+    cargarCotizacionGuardada();
+    mostrarCotizacion();
     fetchCotizacionBlue();
 
     await loadTapasFromDB();
