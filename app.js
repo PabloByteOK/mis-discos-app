@@ -927,8 +927,14 @@ function extraerIdDiscogs(url) {
     return null;
 }
 
+// v0.9.45 — Discogs exige token para leer releases (401 sin él)
+function discogsAuthQuery() {
+    const t = localStorage.getItem('discogs_token') || '';
+    return t ? `?token=${encodeURIComponent(t)}` : '';
+}
+
 async function fetchDiscogs(endpoint) {
-    const url = `https://api.discogs.com${endpoint}`;
+    const url = `https://api.discogs.com${endpoint}${discogsAuthQuery()}`;
     const response = await fetch(url, {
         headers: { 'User-Agent': 'MisDiscosApp/1.0' }
     });
@@ -1232,7 +1238,13 @@ async function buscarEnDiscogs(url) {
         
     } catch (error) {
         console.error('Error en Discogs:', error);
-        alert('Error al buscar el disco. Verificá el link.');
+        if (/401/.test(error.message)) {
+            alert('Discogs pide el token para leer el disco. Guardalo en Ajustes (token de Discogs) y volvé a intentar.');
+        } else if (/429/.test(error.message)) {
+            alert('Discogs limitó las consultas. Esperá un minuto y volvé a intentar.');
+        } else {
+            alert('Error al buscar el disco. Verificá el link.');
+        }
         return null;
     }
 }
@@ -1804,7 +1816,7 @@ function editarDisco(id) {
                 const info = extraerIdDiscogs(disco.discogsUrl);
                 if (!info) throw new Error('URL inválida');
                 const typePath = info.tipo === 'master' ? 'masters' : 'releases';
-                let resp = await fetch(`https://api.discogs.com/${typePath}/${info.id}`, {
+                let resp = await fetch(`https://api.discogs.com/${typePath}/${info.id}${discogsAuthQuery()}`, {
                     headers: { 'User-Agent': 'DiscosApp/1.0 (discos-app)' }
                 });
                 if (resp.status === 429) throw new Error('Rate limit — esperá un minuto');
@@ -1812,7 +1824,7 @@ function editarDisco(id) {
                 let data = await resp.json();
                 // Si no tiene imágenes y es release, intentar con el master
                 if ((!data.images || data.images.length === 0) && data.master_id) {
-                    const mResp = await fetch(`https://api.discogs.com/masters/${data.master_id}`, {
+                    const mResp = await fetch(`https://api.discogs.com/masters/${data.master_id}${discogsAuthQuery()}`, {
                         headers: { 'User-Agent': 'DiscosApp/1.0 (discos-app)' }
                     });
                     if (mResp.ok) data = await mResp.json();
