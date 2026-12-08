@@ -334,25 +334,16 @@
             return 'https://www.google.com/search?udm=50&q=' + encodeURIComponent(q);
         }
 
+        // ID del gist donde la app publica el catálogo.
+        // Si la app crea un gist nuevo, actualizar este ID.
+        const CATALOG_GIST_ID = 'b1cc6e49e19a769d238fd4328d0ab71f';
+
         async function cargarCatalogo() {
             try {
-                // Buscar el Gist público con catalogo.json. Hay copias
-                // duplicadas del catálogo: se elige la MÁS RECIENTEMENTE
-                // ACTUALIZADA, así la página siempre muestra lo último
-                // publicado sin importar en cuál copia haya publicado la app.
-                const resp = await fetch(`https://api.github.com/users/${GITHUB_USER}/gists?per_page=100`, { cache: 'no-store' });
-                if (!resp.ok) throw new Error('GitHub ' + resp.status);
-                const gists = await resp.json();
-                const catGists = gists.filter(g => g.files && g.files['catalogo.json']);
-                catGists.sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
-                const catGist = catGists[0];
-                if (!catGist) {
-                    $('subtitulo').textContent = 'Sin conexión con el catálogo';
-                    $('oculto-mensaje').classList.remove('hidden');
-                    return;
-                }
-                const rawUrl = catGist.files['catalogo.json'].raw_url;
+                // Leer directo del raw del gist (sin API = sin rate limit)
+                const rawUrl = `https://gist.githubusercontent.com/${GITHUB_USER}/${CATALOG_GIST_ID}/raw/catalogo.json`;
                 const dataResp = await fetch(rawUrl, { cache: 'no-store' });
+                if (!dataResp.ok) throw new Error('GitHub ' + dataResp.status);
                 catalogo = await dataResp.json();
                 render();
             } catch (e) {
