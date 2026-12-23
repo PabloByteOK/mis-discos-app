@@ -1,10 +1,10 @@
-const CACHE_NAME = 'mis-discos-v0.9.45';
+const CACHE_NAME = 'mis-discos-v0.9.46';
 const ASSETS = [
     './',
     './index.html',
-    './styles.css?v=0.9.45',
-    './app.js?v=0.9.45',
-    './catalogo.html?v=0.9.45',
+    './styles.css?v=0.9.46',
+    './app.js?v=0.9.46',
+    './catalogo.html?v=0.9.46',
     './manifest.json',
     './zxing-browser.min.js',
     './icon-192.png',
