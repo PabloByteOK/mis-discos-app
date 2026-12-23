@@ -3707,6 +3707,24 @@ async function tapaDeiTunes(artista, album) {
     return '';
 }
 
+// v0.9.47 — busca el gist del catálogo que ya existe (el más reciente)
+// para reutilizarlo en vez de crear una copia nueva cada vez que se
+// publica. Antes cada publicación podía crear un Gist distinto y la
+// página del catálogo quedaba apuntando a una copia vieja.
+async function buscarGistCatalogo(token) {
+    try {
+        const r = await fetch('https://api.github.com/gists?per_page=100', {
+            headers: { 'Authorization': `token ${token}` }
+        });
+        if (!r.ok) return '';
+        const gists = await r.json();
+        const cats = (Array.isArray(gists) ? gists : [])
+            .filter(g => g.files && g.files['catalogo.json']);
+        cats.sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+        return cats.length ? cats[0].id : '';
+    } catch (e) { return ''; }
+}
+
 async function publicarCatalogo() {
     const { token } = getSyncConfig();
     if (!token) {
@@ -3731,37 +3749,32 @@ async function publicarCatalogo() {
         const payload = construirCatalogoJSON();
 
         const { gistId } = getCatalogConfig();
-        let resp;
-        if (gistId) {
-            resp = await fetch(`https://api.github.com/gists/${gistId}`, {
-                method: 'PATCH',
-                headers: { 'Authorization': `token ${token}`, 'Content-Type': 'application/json' },
-                body: JSON.stringify({ files: { 'catalogo.json': { content: payload } } })
-            });
-            // Si el Gist guardado ya no existe (404), borrar el ID
-            // viejo y crear uno nuevo
-            if (resp.status === 404) {
-                localStorage.removeItem(CAT_GIST_KEY);
-                resp = await fetch('https://api.github.com/gists', {
-                    method: 'POST',
-                    headers: { 'Authorization': `token ${token}`, 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        description: 'Catálogo público de discos',
-                        public: true,
-                        files: { 'catalogo.json': { content: payload } }
-                    })
-                });
-            }
-        } else {
-            resp = await fetch('https://api.github.com/gists', {
-                method: 'POST',
-                headers: { 'Authorization': `token ${token}`, 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    description: 'Catálogo público de discos',
-                    public: true,
-                    files: { 'catalogo.json': { content: payload } }
-                })
-            });
+        const patchGist = (id) => fetch(`https://api.github.com/gists/${id}`, {
+            method: 'PATCH',
+            headers: { 'Authorization': `token ${token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ files: { 'catalogo.json': { content: payload } } })
+        });
+        const crearGist = () => fetch('https://api.github.com/gists', {
+            method: 'POST',
+            headers: { 'Authorization': `token ${token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                description: 'Catálogo público de discos',
+                public: true,
+                files: { 'catalogo.json': { content: payload } }
+            })
+        });
+
+        let resp = null;
+        if (gistId) resp = await patchGist(gistId);
+        // v0.9.47 — si no hay gist guardado, está borrado (404) o el patch
+        // falla: buscar el gist del catálogo que ya existe (el más reciente)
+        // y reutilizarlo. Solo si no hay ninguno se crea una copia nueva.
+        if (!resp || !resp.ok) {
+            if (resp && resp.status === 404) localStorage.removeItem(CAT_GIST_KEY);
+            const existente = await buscarGistCatalogo(token);
+            const idUsar = existente || gistId;
+            if (idUsar) resp = await patchGist(idUsar);
+            if (!resp || !resp.ok) resp = await crearGist();
         }
         if (!resp.ok) throw new Error(`GitHub ${resp.status}`);
         const data = await resp.json();
